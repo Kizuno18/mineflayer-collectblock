@@ -159,6 +159,9 @@ export class CollectBlock {
      */
   movements?: Movements
 
+  private previousMovements?: Movements
+  private activeMovementTasks = 0
+
   /**
      * A list of chest locations which the bot is allowed to empty their inventory into
      * if it becomes full while the bot is collecting resources.
@@ -237,17 +240,22 @@ export class CollectBlock {
       throw error('UnresolvedDependency', 'The mineflayer-collectblock plugin relies on the mineflayer-tool plugin to run!')
     }
 
-    if (this.movements != null) {
-      this.movements.dontMineUnderFallingBlock = false
-      this.movements.dontCreateFlow = false
-      this.bot.pathfinder.setMovements(this.movements)
-    }
-
     if (!optionsFull.append) await this.cancelTask()
     if (Array.isArray(target)) {
       this.targets.appendTargets(target)
     } else {
       this.targets.appendTarget(target)
+    }
+
+    const appliedMovements = this.movements
+    if (appliedMovements != null) {
+      if (this.activeMovementTasks === 0) {
+        this.previousMovements = this.bot.pathfinder.movements
+      }
+      this.activeMovementTasks++
+      appliedMovements.dontMineUnderFallingBlock = false
+      appliedMovements.dontCreateFlow = false
+      this.bot.pathfinder.setMovements(appliedMovements)
     }
 
     try {
@@ -258,6 +266,16 @@ export class CollectBlock {
       // @ts-expect-error
       if (err.name !== 'PathStopped') throw err
     } finally {
+      if (appliedMovements != null) {
+        this.activeMovementTasks--
+        if (this.activeMovementTasks === 0) {
+          const toRestore = this.previousMovements
+          this.previousMovements = undefined
+          if (toRestore != null && this.bot.pathfinder.movements === appliedMovements) {
+            this.bot.pathfinder.setMovements(toRestore)
+          }
+        }
+      }
       // @ts-expect-error
       this.bot.emit('collectBlock_finished')
     }
